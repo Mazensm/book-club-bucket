@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Book club bucket</title>
+<meta name="description" content="Add one book, vote for the best one, then we all read the winner.">
+<meta property="og:title" content="Book club bucket">
+<meta property="og:description" content="Add one book, vote for the best one, then we all read the winner.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd23f,#35143a);--ink:light-dark(#241030,#fff3d6);--paper:light-dark(#fff,#24092a);--soft:light-dark(#fff1bd,#4a2150);--line:light-dark(#241030,#a987ad);--mute:light-dark(#5d4a68,#d5bfd6);--red:#d92b2b;--btn:light-dark(#241030,#ffd23f);--btnink:light-dark(#fff,#241030)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Bagel Fat One",Figtree,sans-serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,7vw,52px)}h2{font-size:clamp(26px,4vw,34px)}h3{font-size:20px}p{margin:0;max-width:65ch}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.in{max-width:1100px;margin:auto}.paper{background:var(--paper)}
+label{font-weight:600;display:block}label small{font-weight:400;color:var(--mute);font-size:14px}
+input,textarea{width:100%;font:inherit;font-weight:400;min-height:44px;padding:9px 12px;margin-top:4px;border:2px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+textarea{min-height:120px;resize:vertical;display:block}
+button{font:inherit;font-weight:700;min-height:44px;padding:8px 18px;border-radius:8px;border:2px solid var(--btn);background:var(--btn);color:var(--btnink);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border-color:var(--line)}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #2b6ef2;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.msg{font-weight:600;min-height:1.5em}.mute{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.hero{display:grid;gap:20px 40px;align-items:center}.hero>div,#gate{display:grid;gap:16px}#gate{gap:10px;justify-items:start}#gate label{width:100%}
+#bucket{width:100%;max-width:440px;display:block;margin:auto}
+#steps{list-style:none;display:flex;gap:6px;padding:0;margin:0}#steps li{flex:1;padding:8px 10px;border-radius:8px;background:var(--soft);font-weight:600;text-align:center}
+#steps [aria-current]{background:var(--red);color:#fff}
+@media(min-width:640px){.hero{grid-template-columns:1fr 1fr}}
+</style>
+<header class="band"><div class="in hero">
+<div>
+<h1>Book club bucket</h1>
+<p id="status">Everyone adds one book, we vote, then we all read the winner.</p>
+<ol id="steps"><li id="s-add" aria-current="step">Add</li><li id="s-vote">Vote</li><li id="s-read">Read</li></ol>
+<form id="gate"><label for="code">Club code<input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="It's in the Discord channel"></label><button>Open the bucket</button><p class="msg" id="gmsg" role="status"></p></form>
+<label for="me" id="melabel" hidden>Your Discord name<input id="me" maxlength="20" autocomplete="nickname" placeholder="So we know whose pick is whose"></label>
+</div>
+<svg id="bucket" viewBox="0 0 420 372" role="img" aria-label="A red bucket holding the books added so far"></svg>
+</div></header>
+
+<style>
+#win{background:var(--red);color:#fff}#win .in{display:grid;gap:24px 36px}#win .cover{max-width:220px;width:100%}
+#win .mute{color:#ffe3d8}#winfo{display:grid;gap:12px;align-content:start}#big{font:400 clamp(28px,5vw,44px)/1.1 "Bagel Fat One",sans-serif}
+.bars{display:grid;gap:8px;margin:0;padding:0;list-style:none}.bars li{display:grid;grid-template-columns:minmax(0,9em) 1fr minmax(0,6em);gap:10px;align-items:center}
+.bars i{display:block;height:16px;border-radius:4px;background:#ffd23f;min-width:4px}
+@media(min-width:640px){#win .in{grid-template-columns:220px 1fr}}
+</style>
+<section id="win" class="band" hidden><div class="in"><div id="wcover"></div><div id="winfo"></div></div></section>
+
+<style>
+#form{display:grid;gap:16px}#form .two{display:grid;gap:16px}@media(min-width:560px){#form .two{grid-template-columns:1fr 1fr}}
+#pick{display:flex;gap:14px;align-items:center;padding:12px;border:2px dashed var(--line);border-radius:8px}#pick img{width:64px;height:96px;object-fit:cover;border-radius:4px}
+#coverin{border:0;padding:6px 0;margin:0}
+</style>
+<section id="addsec" class="band paper" hidden><div class="in">
+<form id="form" novalidate>
+<h2 id="formh">Put your book in</h2>
+<div class="two">
+<label for="title">Title<input id="title" maxlength="120"></label>
+<label for="author">Author <small>(optional)</small><input id="author" maxlength="80"></label>
+<label for="pages">Length in pages<input id="pages" type="number" inputmode="numeric" min="1" max="5000"></label>
+<label for="genre">Genre<input id="genre" maxlength="40" list="genres"></label>
+</div>
+<datalist id="genres"><option>Thriller<option>Fantasy<option>Science fiction<option>Mystery<option>Horror<option>Historical fiction<option>Literary fiction<option>Classic<option>Romance<option>Biography<option>History<option>Philosophy<option>Religion<option>Self-help<option>Nonfiction</datalist>
+<label for="synopsis">Synopsis <small>(no spoilers)</small><textarea id="synopsis" maxlength="800"></textarea></label>
+<div id="pick"><img id="prev" alt="Your cover" hidden><label for="coverin">Cover screenshot <small>(optional, choose one or paste it anywhere here)</small><input id="coverin" type="file" accept="image/*"></label></div>
+<div class="row"><button id="save">Add my book</button><button id="cancel" type="button" class="alt" hidden>Cancel edit</button></div>
+<p class="msg" id="fmsg" role="status"></p>
+</form>
+</div></section>
+
+<section id="outsec" class="band" hidden><div class="in"><label for="out">Book list for Discord<textarea id="out" readonly rows="8"></textarea></label></div></section>
+
+<style>
+#list{display:grid;gap:28px 24px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));margin-top:22px}
+.bk{display:grid;grid-template-columns:104px 1fr;gap:14px;align-content:start}.bk>div:last-child{display:grid;gap:6px;align-content:start}
+.cover{aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:10px;font-size:13px;box-shadow:inset 7px 0 #0003;align-self:start}
+.cover b{font:400 15px/1.1 "Bagel Fat One",sans-serif;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+#win .cover b{font-size:28px}.cover.pic{padding:0;box-shadow:none}.cover img{width:100%;height:100%;object-fit:cover}
+.bk h3,.bk p{overflow-wrap:anywhere}.bk .syn{white-space:pre-line;font-size:15px}
+</style>
+<section id="booksec" class="band paper" hidden style="border-top:2px solid var(--line)"><div class="in">
+<h2 id="listh">In the bucket</h2>
+<p id="listp" class="mute">Loading the books.</p>
+<p class="msg" id="vmsg" role="status"></p>
+<div id="list"></div>
+</div></section>
+
+<style>#host .in{display:grid;gap:18px}#host .set{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}</style>
+<section id="host" class="band" hidden><div class="in">
+<h2>Host controls</h2>
+<p>Only people with the host code see this.</p>
+<div class="row"><button id="tovote">Close entries and start the vote</button><button id="toread">Close the vote</button><button id="toadd" class="alt">Reopen entries</button><button id="copylist" class="alt">Copy the book list for Discord</button></div>
+<div id="tie" class="row"></div>
+<div id="plan"><div class="set"><label for="pace">Pages a day<input id="pace" type="number" min="1" max="500" value="25"></label><label for="start">Start reading on<input id="start" type="date"></label></div><p style="margin-top:12px"><button id="saveplan">Update schedule</button></p></div>
+<div id="voters" class="row"></div>
+<div class="row"><button id="fresh" class="alt">Start a new round</button><button id="leave" class="alt">Sign out as host</button></div>
+<p class="msg" id="hmsg" role="status"></p>
+</div></section>
+
+<section class="band paper" id="hostin" hidden><div class="in"><details><summary>Host sign in</summary><form id="hform" class="row" style="margin-top:12px;align-items:end"><label for="hcode">Host code<input id="hcode" type="password" autocomplete="off"></label><button>Sign in</button></form><p class="msg" id="hinmsg" role="status"></p></details></div></section>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
