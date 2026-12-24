@@ -13,8 +13,10 @@ const cfg=window.BUCKET||{},base=String(cfg.url||'').trim().replace(/\/+$/,'').r
 // This random token marks which book and vote belong to this browser.
 let token=ls.get('bucket-token');
 if(token.length<20){token=[...crypto.getRandomValues(new Uint8Array(20))].map(b=>b.toString(16).padStart(2,'0')).join('');ls.set('bucket-token',token)}
-let code=ls.get('bucket-code'),host=ls.get('bucket-host'),st=null,last='',blob=null,editing=null,armed='',busy=false,seq=0;
-const covers={};
+let code=ls.get('bucket-code'),host=ls.get('bucket-host'),st=null,last='',blob=null,editing=null,armed='',busy=false,seq=0,draft=null,seen='';
+const covers={},NTH=['1st','2nd','3rd'];
+const ballot=document.createElement('div');ballot.id='ballot';$('vmsg').after(ballot);
+document.head.insertAdjacentHTML('beforeend','<style>#ballot{display:grid;gap:12px;max-width:560px;margin-top:14px}#ballot:empty{display:none}#ballot ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}#ballot li{display:flex;gap:10px;align-items:center;min-height:56px;padding:5px 6px 5px 12px;border:2px solid var(--line);border-radius:8px}#ballot li.none{border-style:dashed;color:var(--mute)}#ballot li span{flex:1;overflow-wrap:anywhere}</style>');
 
 async function rpc(fn,args){
   let r;try{r=await fetch(`${base}/rest/v1/rpc/bucket_${fn}`,{method:'POST',headers:{apikey:String(cfg.key||'').trim(),'Content-Type':'application/json'},body:JSON.stringify({p_code:code,...args})})}
@@ -28,7 +30,8 @@ async function load(){
   if(n!==seq)return;
   const t=JSON.stringify(d);if(t===last)return;last=t;st=d;
   if(st.phase==='read'&&!['pace','start'].includes(document.activeElement?.id)){$('pace').value=st.pace;$('start').value=st.start||''}
-  if(st.phase!=='add'&&editing)clearForm();
+  if(st.phase==='read'&&editing)clearForm();
+  const k=st.phase+st.my_picks;if(k!==seen){seen=k;draft=null}
   render();getCovers();
 }
 async function getCovers(){for(const b of st.books){const k=b.id+b.cover_v;if(b.cover_v&&!(k in covers)){covers[k]='';try{const c=await rpc('cover',{p_id:b.id});if(/^data:image\/jpeg;base64,[\w+/=]+$/.test(c||''))covers[k]=c;render()}catch{delete covers[k]}}}}
@@ -50,25 +53,32 @@ ${show.map((b,i)=>one(i,b)).join('')}${ghost?one(n-1):''}
 function render(){
   const books=st?.books||[],p=st?.phase||'add',win=books.find(b=>b.id===st?.winner),mineAny=books.some(b=>b.mine);
   for(const s of['add','vote','read'])s===p?$('s-'+s).setAttribute('aria-current','step'):$('s-'+s).removeAttribute('aria-current');
-  $('status').textContent=p==='vote'?'Voting is open. Pick any book except your own.':p==='read'?'The votes are in. Here is what we are reading.':'Everyone adds one book, we vote, then we all read the winner.';
+  $('status').textContent=p==='vote'?'Voting is open. Rank your top 3, and you can still add or change your book.':p==='read'?'The votes are in. Here is what we are reading.':'Everyone adds one book, we vote, then we all read the winner.';
   bucket(books,p);
   $('gate').hidden=!!st;$('melabel').hidden=!st||p==='read';$('booksec').hidden=!st;$('hostin').hidden=!st||st.host;$('host').hidden=!st?.host;
-  $('addsec').hidden=!st||p!=='add'||(mineAny&&!editing&&!st.host);
-  $('formh').textContent=editing?'Edit this book':'Put your book in';$('cancel').hidden=!editing;$('save').textContent=editing?'Save changes':'Add my book';
-  $('listh').textContent=p==='vote'?'Vote for one':p==='read'?'Everything that was in the bucket':'In the bucket';
+  $('addsec').hidden=!st||p==='read'||(mineAny&&!editing);
+  const a=$('addsec'),l=$('booksec');if(p==='vote'?l.nextElementSibling!==a:a.nextElementSibling!==$('outsec'))p==='vote'?l.after(a):$('outsec').before(a);
+  $('formh').textContent=editing?'Edit this book':p==='vote'?'No book in yet? Add one':'Put your book in';$('cancel').hidden=!editing;$('save').textContent=editing?'Save changes':'Add my book';
+  $('listh').textContent=p==='vote'?'Rank your top 3':p==='read'?'Everything that was in the bucket':'In the bucket';
   const vs=st?.voters||[];
-  $('listp').textContent=!books.length?'Nothing in here yet. Be the first.':p==='vote'?`${plural(vs.length,'vote')} in so far. Totals stay hidden until voting closes.${vs.length?' Voted: '+vs.join(', ')+'.':''}`:p==='add'?'One book per person. You can change yours until voting starts.':'';
+  $('listp').textContent=!books.length?'Nothing in here yet. Be the first.':p==='vote'?`Your 1st pick gets 3 points, 2nd gets 2, 3rd gets 1. Most points wins. You can change your ranking until voting closes.`:p==='add'?'One book per person. You can change yours until voting closes.':'';
+  const isOwn=b=>b.mine||(me()&&norm(b.by)===norm(me())),saved=st?.my_picks||[],need=Math.min(3,books.filter(b=>!isOwn(b)).length);
+  if(p==='vote'){draft=(draft||[...saved]).filter(id=>books.some(b=>b.id===id&&!isOwn(b)));
+    const same=saved.length>=need&&draft.join()===saved.join();
+    ballot.innerHTML=`<ol>${NTH.slice(0,need).map((n,i)=>{const b=books.find(b=>b.id===draft[i]);return b?`<li><b>${n}</b><span>${esc(b.title)}</span>${i?`<button class="alt" data-up="${i}" aria-label="Move ${esc(b.title)} up">Move up</button>`:''}</li>`:`<li class="none"><b>${n}</b><span>Choose a book below</span></li>`}).join('')}</ol>${saved.length&&saved.length<need?'<p><b>A book you ranked was swapped or removed. Fill the empty spot and update your ranking.</b></p>':''}<div><button id="send" ${draft.length<need||same?'disabled':''}>${same?'Your ranking is in':saved.length?'Update my ranking':'Submit my ranking'}</button></div>`}
+  else ballot.textContent='';
   $('list').innerHTML=books.map(b=>{
-    const own=b.mine||(me()&&norm(b.by)===norm(me())),bt=(a,t,c='',d='')=>`<button data-a="${a}" data-id="${esc(b.id)}" class="${c}" ${d}>${t}</button>`;
-    const acts=p==='vote'?(own?bt('','Your book','alt','disabled'):st.my_vote===b.id?bt('vote','Your vote','','disabled'):bt('vote',st.my_vote?'Switch to this':'Vote for this','alt')):p==='add'&&(b.mine||st.host)?bt('edit','Edit','alt')+bt('del',armed===b.id?'Really remove?':'Remove','alt'):'';
+    const own=isOwn(b),at=(draft||[]).indexOf(b.id),bt=(a,t,c='',d='')=>`<button data-a="${a}" data-id="${esc(b.id)}" class="${c}" ${d}>${t}</button>`;
+    const change=p!=='read'&&(b.mine||st.host)?bt('edit',b.mine&&p==='vote'?'Edit my book':'Edit','alt')+bt('del',armed===b.id?'Really remove?':'Remove','alt'):'';
+    const acts=(p!=='vote'?'':own?(b.mine?'':bt('','Your book','alt','disabled')):at>=0?bt('rank',`${NTH[at]} pick, take off`):draft.length<need?bt('rank',`Make it my ${NTH[draft.length]}`,'alt'):'')+change;
     return `<article class="bk">${cover(b)}<div><h3>${esc(b.title)}</h3><p class="mute">${b.author?esc(b.author)+'<br>':''}${esc(b.genre)}, ${esc(b.pages)} pages<br>Picked by ${esc(b.by)}</p><p class="syn">${esc(b.synopsis)}</p><div class="row">${acts}</div></div></article>`}).join('');
   $('win').hidden=!(p==='read'&&win);
   if(p==='read'&&win){
     const pace=Math.max(1,+st.pace||25),pg=+win.pages||1,days=Math.ceil(pg/pace),s0=st.start||iso(new Date()),rows=[];
     for(let d=7;d<days;d+=7)rows.push([d,d*pace]);rows.push([days,pg]);
-    const t=books.filter(b=>b.votes).sort((a,b)=>b.votes-a.votes),top=t[0]?.votes||1;
+    const t=books.filter(b=>b.points).sort((a,b)=>b.points-a.points||b.firsts-a.firsts),top=t[0]?.points||1;
     $('wcover').innerHTML=cover(win);
-    $('winfo').innerHTML=`<h2>${esc(win.title)}</h2><p class="mute">${win.author?esc(win.author)+', ':''}picked by ${esc(win.by)}</p><p id="big">Finish by ${fmt(day(s0,days-1))}</p><p>${pg} pages at ${pace} a day takes ${plural(days,'day')}, starting ${fmt(day(s0))}. Seminar once everyone is done.</p><h3>Checkpoints</h3><ul class="bars">${rows.map(([d,n])=>`<li><span>${fmt(day(s0,d-1))}</span><i style="width:${n/pg*100}%"></i><span>page ${n}</span></li>`).join('')}</ul>${t.length?`<h3>How the vote went</h3><ul class="bars">${t.map(b=>`<li><span>${esc(b.title)}</span><i style="width:${b.votes/top*100}%"></i><span>${plural(b.votes,'vote')}</span></li>`).join('')}</ul>`:''}`;
+    $('winfo').innerHTML=`<h2>${esc(win.title)}</h2><p class="mute">${win.author?esc(win.author)+', ':''}picked by ${esc(win.by)}</p><p id="big">Finish by ${fmt(day(s0,days-1))}</p><p>${pg} pages at ${pace} a day takes ${plural(days,'day')}, starting ${fmt(day(s0))}. Seminar once everyone is done.</p><h3>Checkpoints</h3><ul class="bars">${rows.map(([d,n])=>`<li><span>${fmt(day(s0,d-1))}</span><i style="width:${n/pg*100}%"></i><span>page ${n}</span></li>`).join('')}</ul>${t.length?`<h3>How the vote went</h3><ul class="bars">${t.map(b=>`<li><span>${esc(b.title)}</span><i style="width:${b.points/top*100}%"></i><span>${plural(b.points,'point')}</span></li>`).join('')}</ul>`:''}`;
   }
   $('tovote').hidden=p!=='add';$('toread').hidden=p!=='vote';$('toadd').hidden=p==='add';$('plan').hidden=p!=='read';if(p!=='vote')$('tie').textContent='';
   $('fresh').textContent=armed==='fresh'?'Really delete every book and vote?':'Start a new round';
@@ -102,17 +112,22 @@ $('form').onsubmit=e=>{
 };
 $('list').onclick=e=>{
   const t=e.target.closest('button[data-a]');if(!t||t.disabled)return;const b=st.books.find(x=>x.id===t.dataset.id),m=$('vmsg');if(!b)return;
-  if(t.dataset.a==='edit'){clearForm();editing=b.id;for(const i of FIELDS)$(i).value=b[i]??'';const c=covers[b.id+b.cover_v];if(c){$('prev').src=c;$('prev').hidden=false}$('fmsg').textContent='';render();$('addsec').scrollIntoView();$('title').focus({preventScroll:true})}
+  if(t.dataset.a==='edit'){clearForm();editing=b.id;$('fmsg').textContent='';for(const i of FIELDS)$(i).value=b[i]??'';const c=covers[b.id+b.cover_v];if(c){$('prev').src=c;$('prev').hidden=false}if(st.phase==='vote')$('fmsg').textContent='If you change the title, it comes off any rankings it\'s in.';render();$('addsec').scrollIntoView();$('title').focus({preventScroll:true})}
   else if(t.dataset.a==='del'){if(armed!==b.id){armed=b.id;return render()}armed='';act(m,async()=>{await rpc('delete_book',{p_token:token,p_host:host||null,p_id:b.id});if(editing===b.id)clearForm();return `Removed ${b.title}.`})}
-  else if(t.dataset.a==='vote'){if(!me()){m.textContent='Add your Discord name at the top first.';return $('me').focus()}
-    act(m,async()=>{await rpc('vote',{p_token:token,p_name:me(),p_book:b.id});return `You voted for ${b.title}. You can switch until voting closes.`})}
+  else if(t.dataset.a==='rank'){const i=draft.indexOf(b.id);i>=0?draft.splice(i,1):draft.push(b.id);m.textContent='';render()}
+};
+ballot.onclick=e=>{
+  const t=e.target.closest('button'),m=$('vmsg');if(!t||t.disabled)return;const i=+t.dataset.up;
+  if(i){[draft[i-1],draft[i]]=[draft[i],draft[i-1]];m.textContent='';return render()}
+  if(!me()){m.textContent='Add your Discord name at the top first.';return $('me').focus()}
+  act(m,async()=>{await rpc('rank',{p_token:token,p_name:me(),p_picks:draft});return 'Your ranking is in. You can change it until voting closes.'})
 };
 const hostDo=(action,extra={},msg='Saved.')=>act($('hmsg'),async()=>{const r=await rpc('host',{p_host:host,p_action:action,...extra});if(r?.tie){tie(r.tie);return ''}return msg});
 const close=w=>{const s=iso(day(iso(new Date()),1));hostDo('read',{p_winner:w||null,p_start:s})};
 function tie(ids){const bs=st.books.filter(b=>ids.includes(b.id));
-  $('tie').innerHTML='<p>It\'s a tie. Pick the winner or leave it to luck.</p>'+bs.map(b=>`<button class="alt" data-w="${esc(b.id)}">${esc(b.title)}</button>`).join('')+'<button data-r="1">Pick at random</button>';
+  $('tie').innerHTML='<p>It\'s a dead tie on points and top picks. Pick the winner or leave it to luck.</p>'+bs.map(b=>`<button class="alt" data-w="${esc(b.id)}">${esc(b.title)}</button>`).join('')+'<button data-r="1">Pick at random</button>';
   $('tie').onclick=e=>{const b=e.target.closest('button');if(b)close(b.dataset.w||ids[Math.floor(Math.random()*ids.length)])}}
-$('tovote').onclick=()=>hostDo('vote');$('toadd').onclick=()=>hostDo('add');$('toread').onclick=()=>close();
+$('tovote').textContent='Start the vote';$('toadd').textContent='Pause voting';$('tovote').onclick=()=>hostDo('vote');$('toadd').onclick=()=>hostDo('add',{},'Voting is paused. Everyone ranks again when you restart it.');$('toread').onclick=()=>close();
 $('saveplan').onclick=()=>{const n=Math.round(+$('pace').value);n>0&&$('start').value?hostDo('read',{p_pace:n,p_start:$('start').value}):$('hmsg').textContent='Set both the pages a day and a start date.'};
 $('fresh').onclick=()=>{if(armed!=='fresh'){armed='fresh';return render()}armed='';last='';hostDo('new_round',{},'Fresh bucket.')};
 $('voters').onclick=e=>{const v=e.target.closest('button')?.dataset.v;if(v)hostDo('clear_vote',{p_name:v},`Cleared ${v}'s vote.`)};
