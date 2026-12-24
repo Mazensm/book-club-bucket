@@ -53,9 +53,9 @@ ${show.map((b,i)=>one(i,b)).join('')}${ghost?one(n-1):''}
 function render(){
   const books=st?.books||[],p=st?.phase||'add',win=books.find(b=>b.id===st?.winner),mineAny=books.some(b=>b.mine);
   for(const s of['add','vote','read'])s===p?$('s-'+s).setAttribute('aria-current','step'):$('s-'+s).removeAttribute('aria-current');
-  $('status').textContent=p==='vote'?'Voting is open. Rank your top 3, and you can still add or change your book.':p==='read'?'The votes are in. Here is what we are reading.':'Everyone adds one book, we vote, then we all read the winner.';
+  $('status').textContent=p==='vote'?'Voting is open. Rank your top 3, and you can still add or change your book.':p==='read'?'The votes are in and we\'re reading. Check in every day.':'Everyone adds one book, we vote, then we all read the winner.';
   bucket(books,p);
-  $('gate').hidden=!!st;$('melabel').hidden=!st||p==='read';$('booksec').hidden=!st;$('hostin').hidden=!st||st.host;$('host').hidden=!st?.host;
+  $('gate').hidden=!!st;$('melabel').hidden=!st;$('booksec').hidden=!st;$('hostin').hidden=!st||st.host;$('host').hidden=!st?.host;
   $('addsec').hidden=!st||p==='read'||(mineAny&&!editing);
   const a=$('addsec'),l=$('booksec');if(p==='vote'?l.nextElementSibling!==a:a.nextElementSibling!==$('outsec'))p==='vote'?l.after(a):$('outsec').before(a);
   $('formh').textContent=editing?'Edit this book':p==='vote'?'No book in yet? Add one':'Put your book in';$('cancel').hidden=!editing;$('save').textContent=editing?'Save changes':'Add my book';
@@ -83,6 +83,7 @@ function render(){
   $('tovote').hidden=p==='vote';$('tovote').textContent=p==='read'?'Reopen voting':'Start the vote';$('toread').hidden=p!=='vote';$('plan').hidden=p!=='read';if(p!=='vote')$('tie').textContent='';
   $('fresh').textContent=armed==='fresh'?'Really delete every book and vote?':'Start a new round';
   $('voters').innerHTML=st?.host&&p==='vote'&&vs.length?'<span>Clear someone\'s vote:</span>'+vs.map(v=>`<button class="alt" data-v="${esc(v)}">${esc(v)}</button>`).join(''):'';
+  track();
 }
 // Runs one save at a time, then refreshes the page. Shows any error in el.
 async function act(el,fn){if(busy)return;busy=true;$('save').disabled=true;try{const t=await fn();await load();if(typeof t==='string')el.textContent=t}catch(e){el.textContent=e.message}busy=false;$('save').disabled=false}
@@ -136,6 +137,59 @@ $('copylist').onclick=()=>{const t=st.books.map((b,i)=>`${i+1}. ${b.title}${b.au
 $('hform').onsubmit=async e=>{e.preventDefault();const m=$('hinmsg');host=$('hcode').value.trim();m.textContent='';try{last='';await load();if(st.host){ls.set('bucket-host',host);$('hcode').value='';scrollTo(0,0)}else{host='';m.textContent='That host code isn\'t right.'}}catch(x){host='';m.textContent=x.message}};
 $('leave').onclick=()=>{host='';ls.set('bucket-host','');last='';load().catch(()=>{})};
 
+// Daily check-ins, shown while the group is reading: a page and an emoji.
+const MOOD=[['😍','Loving it'],['🙂','Into it'],['🤯','Mind blown'],['😱','Stressed'],['😭','Crying'],['😡','Mad'],['😐','It is okay'],['😴','Bored']];
+const tr=document.createElement('section');let dirty=false;
+tr.id='track';tr.className='band paper';tr.hidden=true;
+tr.innerHTML=`<style>
+#track .cols{display:grid;gap:32px 44px;margin:22px 0 34px}@media(min-width:760px){#track .cols{grid-template-columns:1fr 1fr}}#track em{font-style:normal}
+#tform{display:grid;gap:16px;align-content:start}#tform .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
+#track fieldset{border:0;margin:0;padding:0}#track legend{font-weight:600;padding:0;margin-bottom:6px}
+#moods{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#moods label{position:relative;display:grid;place-items:center;height:68px;border:2px solid var(--line);border-radius:8px;font-size:36px;line-height:1}
+#moods input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+#moods label:has(:checked){background:var(--red);border-color:var(--red)}#moods label:has(:focus-visible){outline:3px solid #2b6ef2;outline-offset:2px}
+#tbars{margin-top:12px;gap:14px}#tbars li{grid-template-columns:36px minmax(0,1fr) auto;gap:4px 10px}#tbars i{background:var(--red)}#tbars .t{grid-column:2/4;background:var(--soft);border-radius:4px}#tbars em{font-size:32px;line-height:1;grid-row:1/3}
+#tfeed h4{margin:20px 0 10px;font-size:16px}#tfeed .g{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+#tfeed article{display:grid;justify-items:center;align-content:start;gap:2px;padding:14px 8px;background:var(--soft);border-radius:8px;text-align:center;overflow-wrap:anywhere}#tfeed em{font-size:44px;line-height:1.15}
+#tfeed button{min-height:36px;padding:3px 12px;font-size:14px;margin-top:6px}</style><div class="in">
+<h2>Daily check-in</h2><p id="goal" class="mute" style="margin-top:6px"></p>
+<div class="cols"><form id="tform" novalidate>
+<div class="two"><label for="tpage">Page you stopped on<input id="tpage" type="number" inputmode="numeric" min="0"></label><label for="ttotal">Pages in your copy<input id="ttotal" type="number" inputmode="numeric" min="1"></label></div>
+<p class="mute" style="font-size:14px">On Kindle or audiobook? Put your percent, out of 100.</p>
+<fieldset><legend>How are you feeling about it?</legend><div id="moods">${MOOD.map(([e,t],i)=>`<label for="mood${i+1}" title="${t}"><input type="radio" name="mood" id="mood${i+1}" value="${i+1}" aria-label="${t}"><span aria-hidden="true">${e}</span></label>`).join('')}</div></fieldset>
+<div class="row"><button id="tsave">Check in</button></div><p class="msg" id="tmsg" role="status"></p></form>
+<div><h3>Where everyone's at</h3><ul class="bars" id="tbars"></ul></div></div>
+<h3>How everyone's feeling</h3><div id="tfeed"></div></div>`;
+$('win').before(tr);
+const T=i=>tr.querySelector('#'+i),far=c=>c.page/c.total,same=c=>me()&&norm(c.by)===norm(me()),face=c=>`<em role="img" aria-label="${esc(MOOD[c.mood-1]?.[1])}">${MOOD[c.mood-1]?.[0]||''}</em>`;
+const at=c=>far(c)>=1?'Finished':'page '+esc(c.page)+' of '+esc(c.total);
+const whenDay=d=>d===iso(new Date())?'Today':d===iso(day(iso(new Date()),-1))?'Yesterday':fmt(day(d));
+function track(){
+  const win=st?.phase==='read'&&st.books.find(b=>b.id===st.winner);tr.hidden=!win;if(!win)return;
+  const cs=st.checkins||[],now=iso(new Date()),pg=+win.pages,pace=+st.pace||25,s0=st.start||now,n=Math.round((day(now)-day(s0))/864e5)+1,own=cs.filter(same),today=own.find(c=>c.day===now);
+  T('goal').textContent=`${win.title}. `+(n<1?`Reading starts ${fmt(day(s0))}, but you can check in early.`:`Today's goal is page ${Math.min(pg,n*pace)} of ${pg}.`);
+  if(!dirty){T('tpage').value=today?today.page:'';T('ttotal').value=(today||own[0])?.total||pg;for(const r of tr.querySelectorAll('[name=mood]'))r.checked=+r.value===today?.mood}
+  T('tsave').textContent=today?'Update today\'s check-in':'Check in';
+  const latest=[];for(const c of cs)if(!latest.some(x=>norm(x.by)===norm(c.by)))latest.push(c);
+  latest.sort((a,b)=>far(b)-far(a));
+  T('tbars').innerHTML=latest.map(c=>`<li>${face(c)}<b>${esc(c.by)}</b><span>${at(c)}</span><div class="t"><i style="width:${Math.min(100,far(c)*100)}%"></i></div></li>`).join('')||'<li style="display:block">Nobody has checked in yet. Go first.</li>';
+  T('tfeed').innerHTML=[...new Set(cs.map(c=>c.day))].map(d=>`<h4>${whenDay(d)}</h4><div class="g">${cs.filter(c=>c.day===d).map(c=>`<article>${face(c)}<b>${esc(c.by)}</b><span class="mute">${at(c)}</span>${c.mine||st.host?`<button class="alt" data-cut="${esc(c.id)}">${armed===c.id?'Really remove?':'Remove'}</button>`:''}</article>`).join('')}</div>`).join('')||'<p class="mute" style="margin-top:8px">Everyone\'s emojis show up here, day by day.</p>';
+}
+T('tform').oninput=()=>dirty=true;
+T('tform').onsubmit=e=>{
+  e.preventDefault();const m=T('tmsg'),p=T('tpage').value.trim(),page=Math.round(+p),total=Math.round(+T('ttotal').value),mood=+tr.querySelector('[name=mood]:checked')?.value;
+  if(!me()){m.textContent='Add your Discord name at the top first.';return $('me').focus()}
+  if(!(total>0&&total<=20000)){m.textContent='Add how many pages your copy has.';return T('ttotal').focus()}
+  if(p===''||!(page>=0&&page<=total)){m.textContent=`Add the page you stopped on, up to ${total}.`;return T('tpage').focus()}
+  if(!mood){m.textContent='Pick an emoji for how you feel about it.';return}
+  m.textContent='Saving.';
+  act(m,async()=>{await rpc('checkin',{p_token:token,p_name:me(),p_day:iso(new Date()),p_page:page,p_total:total,p_mood:mood});dirty=false;return page===total?'You finished it. Nice.':'Checked in for today. You can update it until midnight.'})
+};
+T('tfeed').onclick=e=>{
+  const id=e.target.closest('button')?.dataset.cut;if(!id)return;if(armed!==id){armed=id;return track()}
+  armed='';act(T('tmsg'),async()=>{await rpc('uncheck',{p_token:token,p_host:host||null,p_id:id});dirty=false;return 'Removed that check-in.'})
+};
+
 async function open_(){
   const m=$('gmsg');
   if(!base||!cfg.key){m.textContent='Not connected yet. Add the Supabase URL and key to config.js.';return}
@@ -147,6 +201,7 @@ $('gate').onsubmit=e=>{e.preventDefault();code=$('code').value.trim();if(code)op
 render();
 if(code||!base||!cfg.key){$('code').value=code;open_()}
 // Pick up other people's changes while the page is on screen.
-const poll=()=>{if(st&&!busy&&!document.hidden)load().catch(e=>{if(e.code==='BAD_CODE'){code='';ls.set('bucket-code','');st=null;last='';render();$('gmsg').textContent='The club code changed. Enter the new one.'}})};
-setInterval(poll,15000);document.addEventListener('visibilitychange',poll);
+let beat=0;
+const poll=e=>{if(st&&!busy&&!document.hidden&&(e||st.phase!=='read'||++beat%4===0))load().catch(e=>{if(e.code==='BAD_CODE'){code='';ls.set('bucket-code','');st=null;last='';render();$('gmsg').textContent='The club code changed. Enter the new one.'}})};
+setInterval(()=>poll(),15000);document.addEventListener('visibilitychange',poll);
 }
