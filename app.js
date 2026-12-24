@@ -80,7 +80,7 @@ function render(){
     $('wcover').innerHTML=cover(win);
     $('winfo').innerHTML=`<h2>${esc(win.title)}</h2><p class="mute">${win.author?esc(win.author)+', ':''}picked by ${esc(win.by)}</p><p id="big">Finish by ${fmt(day(s0,days-1))}</p><p>${pg} pages at ${pace} a day takes ${plural(days,'day')}, starting ${fmt(day(s0))}. Seminar once everyone is done.</p><h3>Checkpoints</h3><ul class="bars">${rows.map(([d,n])=>`<li><span>${fmt(day(s0,d-1))}</span><i style="width:${n/pg*100}%"></i><span>page ${n}</span></li>`).join('')}</ul>${t.length?`<h3>How the vote went</h3><ul class="bars">${t.map(b=>`<li><span>${esc(b.title)}</span><i style="width:${b.points/top*100}%"></i><span>${plural(b.points,'point')}</span></li>`).join('')}</ul>`:''}`;
   }
-  $('tovote').hidden=p!=='add';$('toread').hidden=p!=='vote';$('toadd').hidden=p==='add';$('plan').hidden=p!=='read';if(p!=='vote')$('tie').textContent='';
+  $('tovote').hidden=p==='vote';$('tovote').textContent=p==='read'?'Reopen voting':'Start the vote';$('toread').hidden=p!=='vote';$('plan').hidden=p!=='read';if(p!=='vote')$('tie').textContent='';
   $('fresh').textContent=armed==='fresh'?'Really delete every book and vote?':'Start a new round';
   $('voters').innerHTML=st?.host&&p==='vote'&&vs.length?'<span>Clear someone\'s vote:</span>'+vs.map(v=>`<button class="alt" data-v="${esc(v)}">${esc(v)}</button>`).join(''):'';
 }
@@ -127,13 +127,13 @@ const close=w=>{const s=iso(day(iso(new Date()),1));hostDo('read',{p_winner:w||n
 function tie(ids){const bs=st.books.filter(b=>ids.includes(b.id));
   $('tie').innerHTML='<p>It\'s a dead tie on points and top picks. Pick the winner or leave it to luck.</p>'+bs.map(b=>`<button class="alt" data-w="${esc(b.id)}">${esc(b.title)}</button>`).join('')+'<button data-r="1">Pick at random</button>';
   $('tie').onclick=e=>{const b=e.target.closest('button');if(b)close(b.dataset.w||ids[Math.floor(Math.random()*ids.length)])}}
-$('tovote').textContent='Start the vote';$('toadd').textContent='Pause voting';$('tovote').onclick=()=>hostDo('vote');$('toadd').onclick=()=>hostDo('add',{},'Voting is paused. Everyone ranks again when you restart it.');$('toread').onclick=()=>close();
+$('win').before($('host'));$('toadd').remove();$('toread').textContent='End voting and show results';$('tovote').onclick=()=>hostDo('vote',{},st.phase==='read'?'Voting is open again. Every ranking so far still counts.':'Voting is open.');$('toread').onclick=()=>close();
 $('saveplan').onclick=()=>{const n=Math.round(+$('pace').value);n>0&&$('start').value?hostDo('read',{p_pace:n,p_start:$('start').value}):$('hmsg').textContent='Set both the pages a day and a start date.'};
 $('fresh').onclick=()=>{if(armed!=='fresh'){armed='fresh';return render()}armed='';last='';hostDo('new_round',{},'Fresh bucket.')};
 $('voters').onclick=e=>{const v=e.target.closest('button')?.dataset.v;if(v)hostDo('clear_vote',{p_name:v},`Cleared ${v}'s vote.`)};
 $('copylist').onclick=()=>{const t=st.books.map((b,i)=>`${i+1}. ${b.title}${b.author?' by '+b.author:''} (${b.genre}, ${b.pages} pages), picked by ${b.by}`).join('\n')||'No books yet',m=$('hmsg');$('out').value=t;$('outsec').hidden=false;
   const no=()=>m.textContent='Couldn\'t copy by itself. Select the text in the box and copy it.';try{navigator.clipboard.writeText(t).then(()=>m.textContent='Copied.',no)}catch{no()}};
-$('hform').onsubmit=async e=>{e.preventDefault();const m=$('hinmsg');host=$('hcode').value.trim();m.textContent='';try{last='';await load();if(st.host){ls.set('bucket-host',host);$('hcode').value=''}else{host='';m.textContent='That host code isn\'t right.'}}catch(x){host='';m.textContent=x.message}};
+$('hform').onsubmit=async e=>{e.preventDefault();const m=$('hinmsg');host=$('hcode').value.trim();m.textContent='';try{last='';await load();if(st.host){ls.set('bucket-host',host);$('hcode').value='';scrollTo(0,0)}else{host='';m.textContent='That host code isn\'t right.'}}catch(x){host='';m.textContent=x.message}};
 $('leave').onclick=()=>{host='';ls.set('bucket-host','');last='';load().catch(()=>{})};
 
 async function open_(){
