@@ -234,7 +234,7 @@ function extras(cs,own,cl){
   T('avg').hidden=!open||!all.length;T('avg').textContent=all.length?`${(all.reduce((a,r)=>a+r.stars,0)/all.length).toFixed(1)} out of 5`:'';
   T('rlist').innerHTML=open?all.map(r=>`<li><i role="img" aria-label="${plural(+r.stars,'star')}">${'★'.repeat(+r.stars)}</i> <b>${esc(r.by)}</b>${r.review?`<br>${esc(r.review)}`:''}</li>`).join(''):'';
   hook.hidden=!st.host;if(!cdirty)$('chaplist').value=T('tchap').dataset.k;$('hookform').hidden=!!st.discord;$('hookbtns').hidden=!st.discord;
-  $('hookinfo').textContent=st.discord?'It\'s on. Every night at 9 PM Eastern it posts who checked in, who hasn\'t, and who\'s behind.':'Posts every night at 9 PM Eastern with who checked in, who hasn\'t, and who\'s behind. In Discord, open the channel\'s settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL, and paste it here.';
+  $('hookinfo').textContent=st.discord?'It\'s on. Every night at 9 PM Eastern it posts who checked in, who\'s about to lose a streak, and who\'s behind, with a recap on Sundays. It also posts when voting opens, a book wins, someone finishes, and the ratings come out.':'Posts every night at 9 PM Eastern with who checked in, who\'s about to lose a streak, and who\'s behind, plus a post for big moments like a new winner. In Discord, open the channel\'s settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL, and paste it here.';
   const rs=st.raters||[];$('raters').hidden=$('reveal').hidden=open||!rs.length;$('raters').textContent='Rated the book so far: '+rs.join(', ')+'.';$('reveal').textContent=armed==='reveal'?'Really show everyone\'s scores?':'Reveal the ratings now';
 }
 T('stars').onclick=e=>{const n=+e.target.closest('button')?.dataset.star;if(n){starPick=n;rdirty=true;track()}};
