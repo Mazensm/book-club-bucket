@@ -171,9 +171,10 @@ function track(){
   if(!dirty){T('tpage').value=today?today.page:'';T('ttotal').value=(today||own[0])?.total||pg;for(const r of tr.querySelectorAll('[name=mood]'))r.checked=+r.value===today?.mood}
   T('tsave').textContent=today?'Update today\'s check-in':'Check in';
   const latest=[];for(const c of cs)if(!latest.some(x=>norm(x.by)===norm(c.by)))latest.push(c);
-  latest.sort((a,b)=>far(b)-far(a));
-  T('tbars').innerHTML=latest.map(c=>`<li>${face(c)}<b>${esc(c.by)}</b><span>${at(c)}</span><div class="t"><i style="width:${Math.min(100,far(c)*100)}%"></i></div></li>`).join('')||'<li style="display:block">Nobody has checked in yet. Go first.</li>';
+  latest.sort((a,b)=>far(b)-far(a));const runs=latest.map(c=>streak(cs,c.by)),best=Math.max(2,...runs);
+  T('tbars').innerHTML=latest.map((c,i)=>`<li>${face(c)}<b>${esc(c.by)}${runs[i]>1?` <small>${runs[i]} days in a row${runs[i]===best?' 🔥':''}</small>`:''}</b><span>${at(c)}</span><div class="t"><i style="width:${Math.min(100,far(c)*100)}%"></i></div></li>`).join('')||'<li style="display:block">Nobody has checked in yet. Go first.</li>';
   T('tfeed').innerHTML=[...new Set(cs.map(c=>c.day))].map(d=>`<h4>${whenDay(d)}</h4><div class="g">${cs.filter(c=>c.day===d).map(c=>`<article>${face(c)}<b>${esc(c.by)}</b><span class="mute">${at(c)}</span>${c.mine||st.host?`<button class="alt" data-cut="${esc(c.id)}">${armed===c.id?'Really remove?':'Remove'}</button>`:''}</article>`).join('')}</div>`).join('')||'<p class="mute" style="margin-top:8px">Everyone\'s emojis show up here, day by day.</p>';
+  extras(cs,own,pg);
 }
 T('tform').oninput=()=>dirty=true;
 T('tform').onsubmit=e=>{
@@ -189,6 +190,44 @@ T('tfeed').onclick=e=>{
   const id=e.target.closest('button')?.dataset.cut;if(!id)return;if(armed!==id){armed=id;return track()}
   armed='';act(T('tmsg'),async()=>{await rpc('uncheck',{p_token:token,p_host:host||null,p_id:id});dirty=false;return 'Removed that check-in.'})
 };
+
+// The emoji map, final ratings and the nightly Discord post.
+function streak(cs,by){const s=new Set(cs.filter(c=>norm(c.by)===norm(by)).map(c=>c.day));let d=iso(new Date()),n=0;if(!s.has(d))d=iso(day(d,-1));while(s.has(d)){n++;d=iso(day(d,-1))}return n}
+const mapBox=document.createElement('div'),rate=document.createElement('div'),hook=document.createElement('div');
+mapBox.id='map';rate.id='rate';hook.id='hookbox';
+mapBox.innerHTML=`<style>
+#map{margin-bottom:34px}#mapcols{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:12px}
+#mapcols div{display:flex;flex-direction:column;align-items:center;min-height:130px;border-radius:6px;background:var(--soft);padding:6px 0 4px;font-size:13px}#mapcols div.off{background:none;border:2px dashed var(--soft)}
+#mapcols em{font-size:clamp(20px,4vw,28px);line-height:1.2;position:relative}#mapcols sub{font:600 13px/1 Figtree,sans-serif;margin-left:-3px}#mapcols span{flex:1}
+#rate{margin:28px 0}#stars{display:flex;gap:4px;margin:8px 0}#stars button{background:none;border:0;padding:0;width:48px;height:48px;font-size:40px;line-height:1;color:var(--ink);opacity:.25}#stars button.on{color:var(--red);opacity:1}
+#avg{font:400 clamp(28px,5vw,44px)/1.1 "Bagel Fat One",sans-serif}#rlist{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}#rlist i{font-style:normal;color:var(--red);letter-spacing:2px}
+#hookbox{display:grid;gap:12px}#track small{font-weight:400;color:var(--mute);font-size:14px}</style>
+<h3>Emoji map</h3><p id="mapinfo" class="mute" style="margin-top:4px"></p><div id="mapcols"></div>`;
+rate.innerHTML='<h3>Final ratings</h3><p id="rinfo" class="mute" style="margin-top:4px"></p><p id="avg"></p><div id="stars" role="group" aria-label="Your rating">'+[1,2,3,4,5].map(n=>`<button type="button" data-star="${n}" aria-label="${plural(n,'star')}">★</button>`).join('')+'</div><p class="msg" id="rmsg" role="status"></p><ul id="rlist"></ul>';
+hook.innerHTML='<h3>Nightly Discord post</h3><p id="hookinfo"></p><form id="hookform" class="row" style="align-items:end"><label for="hookurl" style="flex:1 1 240px">Discord webhook link<input id="hookurl" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><button>Turn on</button></form><div class="row" id="hookbtns"><button data-x="discord_test">Send a test post now</button><button class="alt" data-x="discord_off">Turn off</button></div><p id="raters"></p><div class="row"><button class="alt" id="reveal" data-x="reveal">Reveal the ratings now</button></div>';
+T('tfeed').previousElementSibling.before(mapBox);T('tfeed').after(rate);$('voters').before(hook);
+function extras(cs,own,pg){
+  const reach=Math.max(-1,...own.map(far)),done=reach>=1,seen=cs.filter(c=>far(c)<=reach),more=cs.length-seen.length,spot=c=>Math.min(9,Math.floor(far(c)*10));
+  T('mapinfo').textContent=(reach<0?'Check in to start unlocking this. It shows how everyone felt at each part of the book.':'How everyone felt at each part of the book, up to where you\'ve read.')+(more&&reach>=0?` ${plural(more,'emoji')} further in will unlock as you go.`:'');
+  T('mapcols').innerHTML=[...Array(10).keys()].map(i=>{
+    const n={};for(const c of seen)if(spot(c)===i)n[c.mood]=(n[c.mood]||0)+1;
+    return `<div class="${reach<0||reach*10<i?'off':''}">${Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([m,k])=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}, ${k}">${MOOD[m-1]?.[0]||''}${k>1?`<sub>${k}</sub>`:''}</em>`).join('')}<span></span>${Math.round(pg*i/10)||1}</div>`}).join('');
+  const all=st.ratings||[],open=st.ratings_open,rated=all.some(same),can=done&&!(open&&rated);
+  if(done&&!open?T('goal').nextElementSibling!==rate:T('tfeed').nextElementSibling!==rate)done&&!open?T('goal').after(rate):T('tfeed').after(rate);
+  T('rinfo').textContent=open?(can?'You finished, so add your score.':'Everyone\'s scores are out.'):!done?'Finish the book to give it a score out of 5. Scores stay hidden until everyone\'s done.':st.my_rating?'Your score is in. You can change it until everyone\'s done and the scores come out.':'You finished! Tap a score. It stays hidden until everyone\'s done.';
+  T('stars').hidden=!can;for(const b of T('stars').children)b.className=+b.dataset.star<=(st.my_rating||0)?'on':'';
+  T('avg').hidden=!open||!all.length;T('avg').textContent=all.length?`${(all.reduce((a,r)=>a+r.stars,0)/all.length).toFixed(1)} out of 5`:'';
+  T('rlist').innerHTML=open?all.map(r=>`<li><i role="img" aria-label="${plural(+r.stars,'star')}">${'★'.repeat(+r.stars)}</i> <b>${esc(r.by)}</b></li>`).join(''):'';
+  hook.hidden=!st.host;$('hookform').hidden=!!st.discord;$('hookbtns').hidden=!st.discord;
+  $('hookinfo').textContent=st.discord?'It\'s on. Every night at 9 PM Eastern it posts who checked in, who hasn\'t, and who\'s behind.':'Posts every night at 9 PM Eastern with who checked in, who hasn\'t, and who\'s behind. In Discord, open the channel\'s settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL, and paste it here.';
+  const rs=st.raters||[];$('raters').hidden=$('reveal').hidden=open||!rs.length;$('raters').textContent='Rated the book so far: '+rs.join(', ')+'.';$('reveal').textContent=armed==='reveal'?'Really show everyone\'s scores?':'Reveal the ratings now';
+}
+T('stars').onclick=e=>{const n=+e.target.closest('button')?.dataset.star;if(n)act(T('rmsg'),async()=>{await rpc('rate',{p_token:token,p_name:me(),p_stars:n});return `You gave it ${plural(n,'star')}.`})};
+const extra=(action,url,msg)=>act($('hmsg'),async()=>{await rpc('extra',{p_host:host,p_action:action,p_url:url||null});return msg});
+$('hookform').onsubmit=e=>{e.preventDefault();const u=$('hookurl').value.trim();$('hookurl').value='';extra('discord_on',u,'Discord posts are on. Send a test to make sure it works.')};
+hook.onclick=e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;
+  if(x==='reveal'&&armed!=='reveal'){armed='reveal';return track()}armed='';
+  extra(x,null,{discord_test:'Sent. Check your Discord channel.',discord_off:'Discord posts are off.',reveal:'Everyone can see the ratings now.'}[x])};
 
 async function open_(){
   const m=$('gmsg');
