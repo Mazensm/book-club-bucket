@@ -279,13 +279,16 @@ ${b.votes.length?`<h3>How the vote went</h3><ul class="bars">${b.votes.map(v=>`<
 }
 addEventListener('hashchange',()=>{showShelf();if(st)nav.scrollIntoView({block:'start'})});
 const fin=document.createElement('div');fin.id='finbox';fin.innerHTML='<h3>Done with this book?</h3><p id="fininfo" style="margin:8px 0 12px"></p><button id="finish">Finish this book</button>';hook.after(fin);
+const undo=document.createElement('div');undo.id='undobox';undo.innerHTML='<p id="undoinfo" style="margin-bottom:12px"></p><button id="undo"></button>';$('tie').before(undo);
 function finBox(){
-  fin.hidden=!(st?.host&&st.phase==='read');$('fresh').hidden=st?.phase==='read';if(fin.hidden)return;
+  undo.hidden=!st?.undo;if(st?.undo){$('undoinfo').textContent=`Finished ${st.undo} by accident? Put it back and every check-in, streak, rating, vote and book returns to how it was. You can do this until you start the next vote.${st.undo_new?` Heads up, ${st.undo_new==1?'1 book':st.undo_new+' books'} added since then will be removed.`:''}`;$('undo').textContent=armed==='undo'?'Really put it back?':'Put it back'}
+  fin.hidden=!(st?.host&&st.phase==='read');if(fin.hidden)hook.hidden=true;$('fresh').hidden=st?.phase==='read';if(fin.hidden)return;
   const ppl=byName(st.checkins||[]),n=ppl.filter(p=>p.list.some(c=>far(c)>=1)).length;
-  $('fininfo').textContent=`${n} of the ${plural(ppl.length,'reader')} who checked in finished it, and ${plural((st.raters||[]).length,'person')} rated it. This puts the book on the shelf with everyone's emojis, streaks, ratings and reviews. The 2nd and 3rd place books stay in the bucket, and the rest get cleared for the next round.`.replace(/(\d+) persons/,'$1 people');
-  $('finish').textContent=armed==='finish'?'Really finish it? This can\'t be undone':'Finish this book';
+  $('fininfo').textContent=`${n} of the ${plural(ppl.length,'reader')} who checked in finished it, and ${plural((st.raters||[]).length,'person')} rated it. This puts the book on the shelf with everyone's emojis, streaks, ratings and reviews. The 2nd and 3rd place books stay in the bucket, and the rest get cleared for the next round. If you hit it by accident, you can undo it until you start the next vote.`.replace(/(\d+) persons/,'$1 people');
+  $('finish').textContent=armed==='finish'?'Really finish it?':'Finish this book';
 }
-$('finish').onclick=()=>{if(armed!=='finish'){armed='finish';return finBox()}armed='';extra('finish',null,'It\'s on the shelf. The bucket is open for the next book.')};
+$('finish').onclick=()=>{if(armed!=='finish'){armed='finish';return finBox()}armed='';extra('finish',null,'It\'s on the shelf. If that was an accident, hit Put it back.')};
+$('undo').onclick=()=>{if(armed!=='undo'){armed='undo';return finBox()}armed='';extra('unfinish',null,'It\'s back, just how it was.')};
 
 async function open_(){
   const m=$('gmsg');
