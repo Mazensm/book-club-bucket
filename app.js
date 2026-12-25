@@ -32,7 +32,7 @@ async function load(){
   if(st.phase==='read'&&!['pace','start'].includes(document.activeElement?.id)){$('pace').value=st.pace;$('start').value=st.start||''}
   if(st.phase==='read'&&editing)clearForm();
   const k=st.phase+st.my_picks;if(k!==seen){seen=k;draft=null}
-  render();getCovers();
+  render();getCovers();loadShelf();
 }
 async function getCovers(){for(const b of st.books){const k=b.id+b.cover_v;if(b.cover_v&&!(k in covers)){covers[k]='';try{const c=await rpc('cover',{p_id:b.id});if(/^data:image\/jpeg;base64,[\w+/=]+$/.test(c||''))covers[k]=c;render()}catch{delete covers[k]}}}}
 
@@ -71,7 +71,7 @@ function render(){
     const own=isOwn(b),at=(draft||[]).indexOf(b.id),bt=(a,t,c='',d='')=>`<button data-a="${a}" data-id="${esc(b.id)}" class="${c}" ${d}>${t}</button>`;
     const change=p!=='read'&&(b.mine||st.host)?bt('edit',b.mine&&p==='vote'?'Edit my book':'Edit','alt')+bt('del',armed===b.id?'Really remove?':'Remove','alt'):'';
     const acts=(p!=='vote'?'':own?(b.mine?'':bt('','Your book','alt','disabled')):at>=0?bt('rank',`${NTH[at]} pick, take off`):draft.length<need?bt('rank',`Make it my ${NTH[draft.length]}`,'alt'):'')+change;
-    return `<article class="bk">${cover(b)}<div><h3>${esc(b.title)}</h3><p class="mute">${b.author?esc(b.author)+'<br>':''}${esc(b.genre)}, ${esc(b.pages)} pages<br>Picked by ${esc(b.by)}</p><p class="syn">${esc(b.synopsis)}</p><div class="row">${acts}</div></div></article>`}).join('');
+    return `<article class="bk">${cover(b)}<div><h3>${esc(b.title)}</h3><p class="mute">${b.author?esc(b.author)+'<br>':''}${esc(b.genre)}, ${esc(b.pages)} pages<br>Picked by ${esc(b.by)}${b.carried?'<br><b>Runner up last time</b>':''}</p><p class="syn">${esc(b.synopsis)}</p><div class="row">${acts}</div></div></article>`}).join('');
   $('win').hidden=!(p==='read'&&win);
   if(p==='read'&&win){
     const pace=Math.max(1,+st.pace||25),pg=+win.pages||1,days=Math.ceil(pg/pace),s0=st.start||iso(new Date()),rows=[];
@@ -81,9 +81,9 @@ function render(){
     $('winfo').innerHTML=`<h2>${esc(win.title)}</h2><p class="mute">${win.author?esc(win.author)+', ':''}picked by ${esc(win.by)}</p><p id="big">Finish by ${fmt(day(s0,days-1))}</p><p>${pg} pages at ${pace} a day takes ${plural(days,'day')}, starting ${fmt(day(s0))}. Seminar once everyone is done.</p><h3>Checkpoints</h3><ul class="bars">${rows.map(([d,n])=>`<li><span>${fmt(day(s0,d-1))}</span><i style="width:${n/pg*100}%"></i><span>page ${n}</span></li>`).join('')}</ul>${t.length?`<h3>How the vote went</h3><ul class="bars">${t.map(b=>`<li><span>${esc(b.title)}</span><i style="width:${b.points/top*100}%"></i><span>${plural(b.points,'point')}</span></li>`).join('')}</ul>`:''}`;
   }
   $('tovote').hidden=p==='vote';$('tovote').textContent=p==='read'?'Reopen voting':'Start the vote';$('toread').hidden=p!=='vote';$('plan').hidden=p!=='read';if(p!=='vote')$('tie').textContent='';
-  $('fresh').textContent=armed==='fresh'?'Really delete every book and vote?':'Start a new round';
+  $('fresh').textContent=armed==='fresh'?'Really delete every book and vote?':'Empty the bucket';
   $('voters').innerHTML=st?.host&&p==='vote'&&vs.length?'<span>Clear someone\'s vote:</span>'+vs.map(v=>`<button class="alt" data-v="${esc(v)}">${esc(v)}</button>`).join(''):'';
-  track();
+  track();showShelf();finBox();
 }
 // Runs one save at a time, then refreshes the page. Shows any error in el.
 async function act(el,fn){if(busy)return;busy=true;$('save').disabled=true;try{const t=await fn();await load();if(typeof t==='string')el.textContent=t}catch(e){el.textContent=e.message}busy=false;$('save').disabled=false}
@@ -203,7 +203,7 @@ mapBox.innerHTML=`<style>
 #avg{font:400 clamp(28px,5vw,44px)/1.1 "Bagel Fat One",sans-serif}#rlist{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}#rlist i{font-style:normal;color:var(--red);letter-spacing:2px}
 #hookbox{display:grid;gap:12px}#track small{font-weight:400;color:var(--mute);font-size:14px}</style>
 <h3>Emoji map</h3><p id="mapinfo" class="mute" style="margin-top:4px"></p><div id="mapcols"></div>`;
-rate.innerHTML='<h3>Final ratings</h3><p id="rinfo" class="mute" style="margin-top:4px"></p><p id="avg"></p><div id="stars" role="group" aria-label="Your rating">'+[1,2,3,4,5].map(n=>`<button type="button" data-star="${n}" aria-label="${plural(n,'star')}">★</button>`).join('')+'</div><p class="msg" id="rmsg" role="status"></p><ul id="rlist"></ul>';
+rate.innerHTML='<h3>Final ratings</h3><p id="rinfo" class="mute" style="margin-top:4px"></p><p id="avg"></p><div id="stars" role="group" aria-label="Your rating">'+[1,2,3,4,5].map(n=>`<button type="button" data-star="${n}" aria-label="${plural(n,'star')}">★</button>`).join('')+'</div><div id="revbox" style="display:grid;gap:12px;max-width:560px;justify-items:start"><label for="review" style="width:100%">One line review <small>(optional, stays hidden until the scores come out)</small><input id="review" maxlength="200" autocomplete="off"></label><button type="button" id="ratesave"></button></div><p class="msg" id="rmsg" role="status"></p><ul id="rlist"></ul>';
 hook.innerHTML='<h3>Nightly Discord post</h3><p id="hookinfo"></p><form id="hookform" class="row" style="align-items:end"><label for="hookurl" style="flex:1 1 240px">Discord webhook link<input id="hookurl" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><button>Turn on</button></form><div class="row" id="hookbtns"><button data-x="discord_test">Send a test post now</button><button class="alt" data-x="discord_off">Turn off</button></div><p id="raters"></p><div class="row"><button class="alt" id="reveal" data-x="reveal">Reveal the ratings now</button></div>';
 T('tfeed').previousElementSibling.before(mapBox);T('tfeed').after(rate);$('voters').before(hook);
 function extras(cs,own,pg){
@@ -214,20 +214,78 @@ function extras(cs,own,pg){
     return `<div class="${reach<0||reach*10<i?'off':''}">${Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([m,k])=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}, ${k}">${MOOD[m-1]?.[0]||''}${k>1?`<sub>${k}</sub>`:''}</em>`).join('')}<span></span>${Math.round(pg*i/10)||1}</div>`}).join('');
   const all=st.ratings||[],open=st.ratings_open,rated=all.some(same),can=done&&!(open&&rated);
   if(done&&!open?T('goal').nextElementSibling!==rate:T('tfeed').nextElementSibling!==rate)done&&!open?T('goal').after(rate):T('tfeed').after(rate);
-  T('rinfo').textContent=open?(can?'You finished, so add your score.':'Everyone\'s scores are out.'):!done?'Finish the book to give it a score out of 5. Scores stay hidden until everyone\'s done.':st.my_rating?'Your score is in. You can change it until everyone\'s done and the scores come out.':'You finished! Tap a score. It stays hidden until everyone\'s done.';
-  T('stars').hidden=!can;for(const b of T('stars').children)b.className=+b.dataset.star<=(st.my_rating||0)?'on':'';
+  T('rinfo').textContent=open?(can?'You finished, so add your score.':'Everyone\'s scores are out.'):!done?'Finish the book to give it a score out of 5. Scores stay hidden until everyone\'s done.':st.my_rating?'Your score is in. You can change it until everyone\'s done and the scores come out.':'You finished! Give it a score. It stays hidden until everyone\'s done.';
+  if(!rdirty){starPick=st.my_rating||0;T('review').value=st.my_review||''}
+  T('stars').hidden=T('revbox').hidden=!can;T('ratesave').textContent=st.my_rating?'Update my rating':'Submit my rating';for(const b of T('stars').children)b.className=+b.dataset.star<=starPick?'on':'';
   T('avg').hidden=!open||!all.length;T('avg').textContent=all.length?`${(all.reduce((a,r)=>a+r.stars,0)/all.length).toFixed(1)} out of 5`:'';
-  T('rlist').innerHTML=open?all.map(r=>`<li><i role="img" aria-label="${plural(+r.stars,'star')}">${'★'.repeat(+r.stars)}</i> <b>${esc(r.by)}</b></li>`).join(''):'';
+  T('rlist').innerHTML=open?all.map(r=>`<li><i role="img" aria-label="${plural(+r.stars,'star')}">${'★'.repeat(+r.stars)}</i> <b>${esc(r.by)}</b>${r.review?`<br>${esc(r.review)}`:''}</li>`).join(''):'';
   hook.hidden=!st.host;$('hookform').hidden=!!st.discord;$('hookbtns').hidden=!st.discord;
   $('hookinfo').textContent=st.discord?'It\'s on. Every night at 9 PM Eastern it posts who checked in, who hasn\'t, and who\'s behind.':'Posts every night at 9 PM Eastern with who checked in, who hasn\'t, and who\'s behind. In Discord, open the channel\'s settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL, and paste it here.';
   const rs=st.raters||[];$('raters').hidden=$('reveal').hidden=open||!rs.length;$('raters').textContent='Rated the book so far: '+rs.join(', ')+'.';$('reveal').textContent=armed==='reveal'?'Really show everyone\'s scores?':'Reveal the ratings now';
 }
-T('stars').onclick=e=>{const n=+e.target.closest('button')?.dataset.star;if(n)act(T('rmsg'),async()=>{await rpc('rate',{p_token:token,p_name:me(),p_stars:n});return `You gave it ${plural(n,'star')}.`})};
+T('stars').onclick=e=>{const n=+e.target.closest('button')?.dataset.star;if(n){starPick=n;rdirty=true;track()}};
+T('review').oninput=()=>rdirty=true;
+T('ratesave').onclick=()=>{if(!starPick)return T('rmsg').textContent='Tap how many stars first.';const n=starPick;act(T('rmsg'),async()=>{await rpc('rate',{p_token:token,p_name:me(),p_stars:n,p_review:T('review').value});rdirty=false;return `You gave it ${plural(n,'star')}.`})};
 const extra=(action,url,msg)=>act($('hmsg'),async()=>{await rpc('extra',{p_host:host,p_action:action,p_url:url||null});return msg});
 $('hookform').onsubmit=e=>{e.preventDefault();const u=$('hookurl').value.trim();$('hookurl').value='';extra('discord_on',u,'Discord posts are on. Send a test to make sure it works.')};
 hook.onclick=e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;
   if(x==='reveal'&&armed!=='reveal'){armed='reveal';return track()}armed='';
   extra(x,null,{discord_test:'Sent. Check your Discord channel.',discord_off:'Discord posts are off.',reveal:'Everyone can see the ratings now.'}[x])};
+
+// The shelf: finished books and everyone's stats. Lives at #shelf, and each book at #shelf-<id>.
+let shelf=[],shelfKey='',starPick=0,rdirty=false;
+const sh=document.createElement('section'),nav=document.createElement('nav');sh.id='shelfsec';sh.className='band paper';nav.id='nav';nav.hidden=true;
+nav.innerHTML='<a href="#now">This book</a><a href="#shelf">The shelf</a>';
+sh.innerHTML=`<style>
+#nav{display:flex;gap:6px}#nav a{flex:1;text-align:center;font-weight:700;padding:10px;border:2px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}#nav a[aria-current]{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
+#shelfsec{display:none}body.shelf #shelfsec{display:block}body.shelf :is(#addsec,#booksec,#win,#track,#host,#hostin,#outsec){display:none!important}
+#shelfsec a{color:inherit}#books{display:grid;gap:26px 18px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));margin:20px 0 44px}#books a{text-decoration:none;display:grid;gap:4px;align-content:start}#books .cover{border-bottom:0;margin-bottom:6px}
+.st{color:var(--red);letter-spacing:1px}#shelfsec h3{margin:34px 0 10px}#shelfsec em{font-style:normal}
+.people{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.people article{background:var(--soft);border-radius:8px;padding:14px;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:center;overflow-wrap:anywhere}.people em{font-size:38px;line-height:1.1;grid-row:1/3}.people p{font-size:15px}
+.top{display:grid;grid-template-columns:minmax(0,150px) 1fr;gap:20px;margin-top:16px}.top>div:last-child{display:grid;gap:8px;align-content:start}.top h2{overflow-wrap:anywhere}
+.mc{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}.mc div{display:flex;flex-direction:column;align-items:center;min-height:110px;border-radius:6px;background:var(--soft);padding:6px 0 4px;font-size:13px}.mc em{font-size:clamp(20px,4vw,28px);line-height:1.2}.mc sub{font:600 13px/1 Figtree,sans-serif;margin-left:-3px}.mc span{flex:1}
+.days{display:grid;gap:8px}.days div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;border-top:2px solid var(--soft);padding-top:8px}.days b{min-width:7em}.days em{font-size:24px;line-height:1.2}
+#shelfsec .bars i{background:var(--red)}#shelfsec ul.plain{list-style:none;padding:0;margin:0;display:grid;gap:10px}</style><div class="in" id="shelfin"></div>`;
+$('steps').after(nav);$('win').before(sh);
+const S=i=>sh.querySelector('#'+i),avg=r=>r.length?r.reduce((a,x)=>a+x.stars,0)/r.length:0,stars=n=>`<span class="st" role="img" aria-label="${plural(+n,'star')}">${'★'.repeat(+n)}</span>`;
+const mood=(m,x='')=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}${x}">${MOOD[m-1]?.[0]||''}</em>`,long=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+function longest(cs){let best=0,n=0,prev='';for(const d of[...new Set(cs.map(c=>c.day))].sort()){n=prev&&iso(day(prev,1))===d?n+1:1;prev=d;best=Math.max(best,n)}return best}
+function byName(list){const m=new Map();for(const x of list){const k=norm(x.by);if(!m.has(k))m.set(k,{by:x.by,list:[]});m.get(k).list.push(x)}return[...m.values()]}
+const sCover=b=>covers['s'+b.id]?`<div class="cover pic"><img src="${covers['s'+b.id]}" alt="Cover of ${esc(b.title)}"></div>`:`<div class="cover" style="background:${col(b.title)}"><b>${esc(b.title)}</b><span>${esc(b.author)}</span></div>`;
+async function loadShelf(){
+  if(!st||st.shelf_v===shelfKey)return;const v=st.shelf_v;
+  try{shelf=await rpc('shelf',{});shelfKey=v;showShelf();for(const b of shelf)if(b.has_cover&&!covers['s'+b.id]){const c=await rpc('shelf_cover',{p_id:b.id});if(/^data:image\/jpeg;base64,[\w+/=]+$/.test(c||''))covers['s'+b.id]=c;showShelf()}}catch{}
+}
+function showShelf(){
+  const h=location.hash,on=h.startsWith('#shelf')&&!!st,b=shelf.find(x=>h==='#shelf-'+x.id);
+  document.body.classList.toggle('shelf',on);nav.hidden=!st;[...nav.children].forEach((a,i)=>i===+on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  nav.children[0].textContent=st?.phase==='read'?'This book':'The bucket';if(!on)return;
+  if(b){
+    const cs=b.checkins,rs=b.ratings,ppl=byName(cs),fin=ppl.filter(p=>p.list.some(c=>far(c)>=1)),top=Math.max(1,...b.votes.map(v=>v.points)),runs=ppl.map(p=>[p.by,longest(p.list)]).filter(r=>r[1]>1).sort((x,y)=>y[1]-x[1]).slice(0,3);
+    S('shelfin').innerHTML=`<p><a href="#shelf">Back to the shelf</a></p><div class="top">${sCover(b)}<div><h2>${esc(b.title)}</h2><p class="mute">${b.author?esc(b.author)+'<br>':''}${esc(b.genre)}, ${esc(b.pages)} pages<br>Picked by ${esc(b.by)}<br>${b.start?long(day(b.start))+' to ':'Finished '}${long(day(b.finished))}</p>${rs.length?`<p style="font:400 30px/1.1 'Bagel Fat One',sans-serif">${avg(rs).toFixed(1)} out of 5</p>`:''}<p>${fin.length?`<b>Finished it:</b> ${fin.map(p=>esc(p.by)).join(', ')}`:'Nobody checked in on the last page.'}</p></div></div>
+${rs.length?`<h3>Ratings and reviews</h3><ul class="plain">${rs.map(r=>`<li>${stars(r.stars)} <b>${esc(r.by)}</b>${r.review?`<br>${esc(r.review)}`:''}</li>`).join('')}</ul>`:''}
+${runs.length?`<h3>Best streaks</h3><ul class="plain">${runs.map((r,i)=>`<li><b>${esc(r[0])}</b> ${r[1]} days in a row${i?'':' 🔥'}</li>`).join('')}</ul>`:''}
+${cs.length?`<h3>Emoji map</h3><div class="mc">${[...Array(10).keys()].map(i=>{const n={};for(const c of cs)if(Math.min(9,Math.floor(far(c)*10))===i)n[c.mood]=(n[c.mood]||0)+1;return `<div>${Object.entries(n).sort((x,y)=>y[1]-x[1]).map(([m,k])=>mood(m,', '+k)+(k>1?`<sub>${k}</sub>`:'')).join('')}<span></span>${Math.round(b.pages*i/10)||1}</div>`}).join('')}</div>
+<h3>Day by day</h3><div class="days">${[...new Set(cs.map(c=>c.day))].sort().map(d=>`<div><b>${fmt(day(d))}</b>${cs.filter(c=>c.day===d).map(c=>`<span>${mood(c.mood)} ${esc(c.by)}, ${far(c)>=1?'finished':'p. '+esc(c.page)}</span>`).join('')}</div>`).join('')}</div>`:''}
+${b.votes.length?`<h3>How the vote went</h3><ul class="bars">${b.votes.map(v=>`<li><span>${esc(v.title)}</span><i style="width:${v.points/top*100}%"></i><span>${plural(v.points,'point')}</span></li>`).join('')}</ul>`:''}`;
+    return}
+  const cur=st.phase==='read'?[{checkins:st.checkins||[],ratings:st.ratings||[]}]:[],all=[...shelf,...cur],ppl=byName(all.flatMap(x=>x.checkins)).map(p=>{
+    const k=norm(p.by),n={};for(const c of p.list)n[c.mood]=(n[c.mood]||0)+1;
+    const rs=all.flatMap(x=>x.ratings).filter(r=>norm(r.by)===k);
+    return{by:p.by,fin:all.filter(x=>x.checkins.some(c=>norm(c.by)===k&&far(c)>=1)).length,run:longest(p.list),mood:+Object.entries(n).sort((x,y)=>y[1]-x[1])[0][0],avg:rs.length?avg(rs):0}}).sort((x,y)=>y.fin-x.fin||y.run-x.run);
+  const now=st.phase==='read'&&st.books.find(x=>x.id===st.winner);
+  S('shelfin').innerHTML=`<h2>The shelf</h2>${shelf.length?`<p class="mute">Every book we've finished. Tap one to look back.</p><div id="books">${shelf.map(x=>`<a href="#shelf-${esc(x.id)}">${sCover(x)}<b>${esc(x.title)}</b><span class="mute">${x.ratings.length?avg(x.ratings).toFixed(1)+' out of 5<br>':''}${long(day(x.finished))}</span></a>`).join('')}</div>`:`<p class="mute">Nothing up here yet.${now?` ${esc(now.title)} goes on the shelf when we finish it.`:''}</p>`}
+<h3>Everyone's stats</h3>${ppl.length?`<div class="people">${ppl.map(p=>`<article>${mood(p.mood)}<b>${esc(p.by)}</b><p class="mute">${plural(p.fin,'book')} finished<br>Best streak: ${plural(p.run,'day')}${p.avg?`<br>Average rating: ${p.avg.toFixed(1)}`:''}</p></article>`).join('')}</div><p class="mute" style="margin-top:12px">The emoji is the one they use the most. Use the same name every time so your stats add up.</p>`:'<p class="mute">These fill in once people check in.</p>'}`;
+}
+addEventListener('hashchange',()=>{showShelf();if(st)nav.scrollIntoView({block:'start'})});
+const fin=document.createElement('div');fin.id='finbox';fin.innerHTML='<h3>Done with this book?</h3><p id="fininfo" style="margin:8px 0 12px"></p><button id="finish">Finish this book</button>';hook.after(fin);
+function finBox(){
+  fin.hidden=!(st?.host&&st.phase==='read');$('fresh').hidden=st?.phase==='read';if(fin.hidden)return;
+  const ppl=byName(st.checkins||[]),n=ppl.filter(p=>p.list.some(c=>far(c)>=1)).length;
+  $('fininfo').textContent=`${n} of the ${plural(ppl.length,'reader')} who checked in finished it, and ${plural((st.raters||[]).length,'person')} rated it. This puts the book on the shelf with everyone's emojis, streaks, ratings and reviews. The 2nd and 3rd place books stay in the bucket, and the rest get cleared for the next round.`.replace(/(\d+) persons/,'$1 people');
+  $('finish').textContent=armed==='finish'?'Really finish it? This can\'t be undone':'Finish this book';
+}
+$('finish').onclick=()=>{if(armed!=='finish'){armed='finish';return finBox()}armed='';extra('finish',null,'It\'s on the shelf. The bucket is open for the next book.')};
 
 async function open_(){
   const m=$('gmsg');
