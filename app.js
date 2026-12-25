@@ -154,6 +154,7 @@ tr.innerHTML=`<style>
 #tfeed button{min-height:36px;padding:3px 12px;font-size:14px;margin-top:6px}</style><div class="in">
 <h2>Daily check-in</h2><p id="goal" class="mute" style="margin-top:6px"></p>
 <div class="cols"><form id="tform" novalidate>
+<label for="tchap" id="tchapl">Chapter you stopped on<select id="tchap"></select></label>
 <div class="two"><label for="tpage">Page you stopped on<input id="tpage" type="number" inputmode="numeric" min="0"></label><label for="ttotal">Pages in your copy<input id="ttotal" type="number" inputmode="numeric" min="1"></label></div>
 <p class="mute" style="font-size:14px">On Kindle or audiobook? Put your percent, out of 100.</p>
 <fieldset><legend>How are you feeling about it?</legend><div id="moods">${MOOD.map(([e,t],i)=>`<label for="mood${i+1}" title="${t}"><input type="radio" name="mood" id="mood${i+1}" value="${i+1}" aria-label="${t}"><span aria-hidden="true">${e}</span></label>`).join('')}</div></fieldset>
@@ -162,19 +163,27 @@ tr.innerHTML=`<style>
 <h3>How everyone's feeling</h3><div id="tfeed"></div></div>`;
 $('win').before(tr);
 const T=i=>tr.querySelector('#'+i),far=c=>c.page/c.total,same=c=>me()&&norm(c.by)===norm(me()),face=c=>`<em role="img" aria-label="${esc(MOOD[c.mood-1]?.[1])}">${MOOD[c.mood-1]?.[0]||''}</em>`;
+// Chapters: one per line, "# Name" starts a part, or just a number for a book with numbered chapters.
+const chaps=t=>{t=String(t||'').trim();if(/^\d{1,3}$/.test(t))return[...Array(+t).keys()].map(i=>({t:'Chapter '+(i+1),part:''}));let part='';const o=[];for(const l of t.split('\n').map(x=>x.trim()).filter(Boolean))if(l[0]==='#')part=l.replace(/^#+\s*/,'');else o.push({t:l,part});return o};
+const mapHtml=(list,cs)=>{let part=null,h='';list.forEach((x,i)=>{const n={};for(const c of cs)if(c.chapter===i+1)n[c.mood]=(n[c.mood]||0)+1;const e=Object.entries(n).sort((a,b)=>b[1]-a[1]);if(!e.length)return;
+  if(x.part!==part){if(part!==null)h+='</div>';h+=(x.part?`<h4>${esc(x.part)}</h4>`:'')+'<div class="chs">';part=x.part}
+  h+=`<div class="ch"><p>${e.map(([m,k])=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}, ${k}">${MOOD[m-1]?.[0]||''}</em>${k>1?`<sub>${k}</sub>`:''}`).join('')}</p><span>${esc(x.t)}</span></div>`});return h?h+'</div>':''};
+document.head.insertAdjacentHTML('beforeend','<style>.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.ch{background:var(--soft);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere}.ch p{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}.ch em{font-style:normal;font-size:30px;line-height:1.2}.ch sub{font:600 14px/1 Figtree,sans-serif;margin-left:-4px}.ch span{font-size:14px;font-weight:600;line-height:1.3;display:block;margin-top:4px}#chapmap h4,#shelfin .chm h4{margin:16px 0 8px;font-size:16px}#track select{width:100%;font:inherit;font-weight:400;min-height:44px;padding:9px 12px;margin-top:4px;border:2px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}</style>');
 const at=c=>far(c)>=1?'Finished':'page '+esc(c.page)+' of '+esc(c.total);
 const whenDay=d=>d===iso(new Date())?'Today':d===iso(day(iso(new Date()),-1))?'Yesterday':fmt(day(d));
 function track(){
   const win=st?.phase==='read'&&st.books.find(b=>b.id===st.winner);tr.hidden=!win;if(!win)return;
   const cs=st.checkins||[],now=iso(new Date()),pg=+win.pages,pace=+st.pace||25,s0=st.start||now,n=Math.round((day(now)-day(s0))/864e5)+1,own=cs.filter(same),today=own.find(c=>c.day===now);
   T('goal').textContent=`${win.title}. `+(n<1?`Reading starts ${fmt(day(s0))}, but you can check in early.`:`Today's goal is page ${Math.min(pg,n*pace)} of ${pg}.`);
-  if(!dirty){T('tpage').value=today?today.page:'';T('ttotal').value=(today||own[0])?.total||pg;for(const r of tr.querySelectorAll('[name=mood]'))r.checked=+r.value===today?.mood}
+  const cl=chaps(win.chapters),sel=T('tchap');T('tchapl').hidden=!cl.length;
+  if(sel.dataset.k!==(win.chapters||'')){const old=sel.value;sel.dataset.k=win.chapters||'';let h='<option value="">Choose a chapter</option>',pt='';cl.forEach((x,i)=>{if(x.part!==pt){h+=(pt?'</optgroup>':'')+(x.part?`<optgroup label="${esc(x.part)}">`:'');pt=x.part}h+=`<option value="${i+1}">${esc(x.t)}</option>`});sel.innerHTML=h+(pt?'</optgroup>':'');sel.value=old}
+  if(!dirty){sel.value=today?.chapter||'';T('tpage').value=today?today.page:'';T('ttotal').value=(today||own[0])?.total||pg;for(const r of tr.querySelectorAll('[name=mood]'))r.checked=+r.value===today?.mood}
   T('tsave').textContent=today?'Update today\'s check-in':'Check in';
   const latest=[];for(const c of cs)if(!latest.some(x=>norm(x.by)===norm(c.by)))latest.push(c);
   latest.sort((a,b)=>far(b)-far(a));const runs=latest.map(c=>streak(cs,c.by)),best=Math.max(2,...runs);
   T('tbars').innerHTML=latest.map((c,i)=>`<li>${face(c)}<b>${esc(c.by)}${runs[i]>1?` <small>${runs[i]} days in a row${runs[i]===best?' 🔥':''}</small>`:''}</b><span>${at(c)}</span><div class="t"><i style="width:${Math.min(100,far(c)*100)}%"></i></div></li>`).join('')||'<li style="display:block">Nobody has checked in yet. Go first.</li>';
   T('tfeed').innerHTML=[...new Set(cs.map(c=>c.day))].map(d=>`<h4>${whenDay(d)}</h4><div class="g">${cs.filter(c=>c.day===d).map(c=>`<article>${face(c)}<b>${esc(c.by)}</b><span class="mute">${at(c)}</span>${c.mine||st.host?`<button class="alt" data-cut="${esc(c.id)}">${armed===c.id?'Really remove?':'Remove'}</button>`:''}</article>`).join('')}</div>`).join('')||'<p class="mute" style="margin-top:8px">Everyone\'s emojis show up here, day by day.</p>';
-  extras(cs,own,pg);
+  extras(cs,own,cl);
 }
 T('tform').oninput=()=>dirty=true;
 T('tform').onsubmit=e=>{
@@ -182,9 +191,11 @@ T('tform').onsubmit=e=>{
   if(!me()){m.textContent='Add your Discord name at the top first.';return $('me').focus()}
   if(!(total>0&&total<=20000)){m.textContent='Add how many pages your copy has.';return T('ttotal').focus()}
   if(p===''||!(page>=0&&page<=total)){m.textContent=`Add the page you stopped on, up to ${total}.`;return T('tpage').focus()}
+  const nc=chaps(T('tchap').dataset.k).length,chap=page===total?nc:+T('tchap').value;
+  if(nc&&!chap){m.textContent='Choose the chapter you stopped on.';return T('tchap').focus()}
   if(!mood){m.textContent='Pick an emoji for how you feel about it.';return}
   m.textContent='Saving.';
-  act(m,async()=>{await rpc('checkin',{p_token:token,p_name:me(),p_day:iso(new Date()),p_page:page,p_total:total,p_mood:mood});dirty=false;return page===total?'You finished it. Nice.':'Checked in for today. You can update it until midnight.'})
+  act(m,async()=>{await rpc('checkin',{p_token:token,p_name:me(),p_day:iso(new Date()),p_page:page,p_total:total,p_mood:mood,p_chapter:chap||null});dirty=false;return page===total?'You finished it. Nice.':'Checked in for today. You can update it until midnight.'})
 };
 T('tfeed').onclick=e=>{
   const id=e.target.closest('button')?.dataset.cut;if(!id)return;if(armed!==id){armed=id;return track()}
@@ -202,16 +213,19 @@ mapBox.innerHTML=`<style>
 #rate{margin:28px 0}#stars{display:flex;gap:4px;margin:8px 0}#stars button{background:none;border:0;padding:0;width:48px;height:48px;font-size:40px;line-height:1;color:var(--ink);opacity:.25}#stars button.on{color:var(--red);opacity:1}
 #avg{font:400 clamp(28px,5vw,44px)/1.1 "Bagel Fat One",sans-serif}#rlist{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}#rlist i{font-style:normal;color:var(--red);letter-spacing:2px}
 #hookbox{display:grid;gap:12px}#track small{font-weight:400;color:var(--mute);font-size:14px}</style>
-<h3>Emoji map</h3><p id="mapinfo" class="mute" style="margin-top:4px"></p><div id="mapcols"></div>`;
+<h3>Emoji map</h3><p id="mapinfo" class="mute" style="margin-top:4px"></p><div id="mapcols"></div><div id="chapmap"></div>`;
 rate.innerHTML='<h3>Final ratings</h3><p id="rinfo" class="mute" style="margin-top:4px"></p><p id="avg"></p><div id="stars" role="group" aria-label="Your rating">'+[1,2,3,4,5].map(n=>`<button type="button" data-star="${n}" aria-label="${plural(n,'star')}">★</button>`).join('')+'</div><div id="revbox" style="display:grid;gap:12px;max-width:560px;justify-items:start"><label for="review" style="width:100%">One line review <small>(optional, stays hidden until the scores come out)</small><input id="review" maxlength="200" autocomplete="off"></label><button type="button" id="ratesave"></button></div><p class="msg" id="rmsg" role="status"></p><ul id="rlist"></ul>';
 hook.innerHTML='<h3>Nightly Discord post</h3><p id="hookinfo"></p><form id="hookform" class="row" style="align-items:end"><label for="hookurl" style="flex:1 1 240px">Discord webhook link<input id="hookurl" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><button>Turn on</button></form><div class="row" id="hookbtns"><button data-x="discord_test">Send a test post now</button><button class="alt" data-x="discord_off">Turn off</button></div><p id="raters"></p><div class="row"><button class="alt" id="reveal" data-x="reveal">Reveal the ratings now</button></div>';
 T('tfeed').previousElementSibling.before(mapBox);T('tfeed').after(rate);$('voters').before(hook);
-function extras(cs,own,pg){
+function extras(cs,own,cl){
   const reach=Math.max(-1,...own.map(far)),done=reach>=1,seen=cs.filter(c=>far(c)<=reach),more=cs.length-seen.length,spot=c=>Math.min(9,Math.floor(far(c)*10));
-  T('mapinfo').textContent=(reach<0?'Check in to start unlocking this. It shows how everyone felt at each part of the book.':'How everyone felt at each part of the book, up to where you\'ve read.')+(more&&reach>=0?` ${plural(more,'emoji')} further in will unlock as you go.`:'');
+  const byCh=cl.length>0;T('mapcols').hidden=byCh;T('chapmap').hidden=!byCh;
+  if(byCh){const got=done?cl.length:Math.max(0,...own.map(c=>c.chapter||0)),on=cs.filter(c=>c.chapter),open=on.filter(c=>c.chapter<=got),left=on.length-open.length;
+    T('mapinfo').textContent=(got?'How everyone felt at each chapter, up to where you\'ve read.':own.length?'Add your chapter to today\'s check-in to start unlocking this. It shows how everyone felt at each chapter.':'Check in to start unlocking this. It shows how everyone felt at each chapter.')+(left&&got?` ${plural(left,'emoji')} from later chapters will unlock as you go.`:'');T('chapmap').innerHTML=mapHtml(cl,open)}
+  else T('mapinfo').textContent=(reach<0?'Check in to start unlocking this. It shows how everyone felt at each part of the book.':'How everyone felt at each part of the book, up to where you\'ve read.')+(more&&reach>=0?` ${plural(more,'emoji')} further in will unlock as you go.`:'');
   T('mapcols').innerHTML=[...Array(10).keys()].map(i=>{
     const n={};for(const c of seen)if(spot(c)===i)n[c.mood]=(n[c.mood]||0)+1;
-    return `<div class="${reach<0||reach*10<i?'off':''}">${Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([m,k])=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}, ${k}">${MOOD[m-1]?.[0]||''}${k>1?`<sub>${k}</sub>`:''}</em>`).join('')}<span></span>${Math.round(pg*i/10)||1}</div>`}).join('');
+    return `<div class="${reach<0||reach*10<i?'off':''}">${Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([m,k])=>`<em role="img" aria-label="${esc(MOOD[m-1]?.[1])}, ${k}">${MOOD[m-1]?.[0]||''}${k>1?`<sub>${k}</sub>`:''}</em>`).join('')}<span></span>${i*10}%</div>`}).join('');
   const all=st.ratings||[],open=st.ratings_open,rated=all.some(same),can=done&&!(open&&rated);
   if(done&&!open?T('goal').nextElementSibling!==rate:T('tfeed').nextElementSibling!==rate)done&&!open?T('goal').after(rate):T('tfeed').after(rate);
   T('rinfo').textContent=open?(can?'You finished, so add your score.':'Everyone\'s scores are out.'):!done?'Finish the book to give it a score out of 5. Scores stay hidden until everyone\'s done.':st.my_rating?'Your score is in. You can change it until everyone\'s done and the scores come out.':'You finished! Give it a score. It stays hidden until everyone\'s done.';
@@ -219,7 +233,7 @@ function extras(cs,own,pg){
   T('stars').hidden=T('revbox').hidden=!can;T('ratesave').textContent=st.my_rating?'Update my rating':'Submit my rating';for(const b of T('stars').children)b.className=+b.dataset.star<=starPick?'on':'';
   T('avg').hidden=!open||!all.length;T('avg').textContent=all.length?`${(all.reduce((a,r)=>a+r.stars,0)/all.length).toFixed(1)} out of 5`:'';
   T('rlist').innerHTML=open?all.map(r=>`<li><i role="img" aria-label="${plural(+r.stars,'star')}">${'★'.repeat(+r.stars)}</i> <b>${esc(r.by)}</b>${r.review?`<br>${esc(r.review)}`:''}</li>`).join(''):'';
-  hook.hidden=!st.host;$('hookform').hidden=!!st.discord;$('hookbtns').hidden=!st.discord;
+  hook.hidden=!st.host;if(!cdirty)$('chaplist').value=T('tchap').dataset.k;$('hookform').hidden=!!st.discord;$('hookbtns').hidden=!st.discord;
   $('hookinfo').textContent=st.discord?'It\'s on. Every night at 9 PM Eastern it posts who checked in, who hasn\'t, and who\'s behind.':'Posts every night at 9 PM Eastern with who checked in, who hasn\'t, and who\'s behind. In Discord, open the channel\'s settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL, and paste it here.';
   const rs=st.raters||[];$('raters').hidden=$('reveal').hidden=open||!rs.length;$('raters').textContent='Rated the book so far: '+rs.join(', ')+'.';$('reveal').textContent=armed==='reveal'?'Really show everyone\'s scores?':'Reveal the ratings now';
 }
@@ -233,7 +247,7 @@ hook.onclick=e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;
   extra(x,null,{discord_test:'Sent. Check your Discord channel.',discord_off:'Discord posts are off.',reveal:'Everyone can see the ratings now.'}[x])};
 
 // The shelf: finished books and everyone's stats. Lives at #shelf, and each book at #shelf-<id>.
-let shelf=[],shelfKey='',starPick=0,rdirty=false;
+let shelf=[],shelfKey='',starPick=0,rdirty=false,cdirty=false;
 const sh=document.createElement('section'),nav=document.createElement('nav');sh.id='shelfsec';sh.className='band paper';nav.id='nav';nav.hidden=true;
 nav.innerHTML='<a href="#now">This book</a><a href="#shelf">The shelf</a>';
 sh.innerHTML=`<style>
@@ -265,7 +279,7 @@ function showShelf(){
     S('shelfin').innerHTML=`<p><a href="#shelf">Back to the shelf</a></p><div class="top">${sCover(b)}<div><h2>${esc(b.title)}</h2><p class="mute">${b.author?esc(b.author)+'<br>':''}${esc(b.genre)}, ${esc(b.pages)} pages<br>Picked by ${esc(b.by)}<br>${b.start?long(day(b.start))+' to ':'Finished '}${long(day(b.finished))}</p>${rs.length?`<p style="font:400 30px/1.1 'Bagel Fat One',sans-serif">${avg(rs).toFixed(1)} out of 5</p>`:''}<p>${fin.length?`<b>Finished it:</b> ${fin.map(p=>esc(p.by)).join(', ')}`:'Nobody checked in on the last page.'}</p></div></div>
 ${rs.length?`<h3>Ratings and reviews</h3><ul class="plain">${rs.map(r=>`<li>${stars(r.stars)} <b>${esc(r.by)}</b>${r.review?`<br>${esc(r.review)}`:''}</li>`).join('')}</ul>`:''}
 ${runs.length?`<h3>Best streaks</h3><ul class="plain">${runs.map((r,i)=>`<li><b>${esc(r[0])}</b> ${r[1]} days in a row${i?'':' 🔥'}</li>`).join('')}</ul>`:''}
-${cs.length?`<h3>Emoji map</h3><div class="mc">${[...Array(10).keys()].map(i=>{const n={};for(const c of cs)if(Math.min(9,Math.floor(far(c)*10))===i)n[c.mood]=(n[c.mood]||0)+1;return `<div>${Object.entries(n).sort((x,y)=>y[1]-x[1]).map(([m,k])=>mood(m,', '+k)+(k>1?`<sub>${k}</sub>`:'')).join('')}<span></span>${Math.round(b.pages*i/10)||1}</div>`}).join('')}</div>
+${cs.length?`<h3>Emoji map</h3>${chaps(b.chapters).length?`<div class="chm">${mapHtml(chaps(b.chapters),cs)}</div>`:`<div class="mc">${[...Array(10).keys()].map(i=>{const n={};for(const c of cs)if(Math.min(9,Math.floor(far(c)*10))===i)n[c.mood]=(n[c.mood]||0)+1;return `<div>${Object.entries(n).sort((x,y)=>y[1]-x[1]).map(([m,k])=>mood(m,', '+k)+(k>1?`<sub>${k}</sub>`:'')).join('')}<span></span>${i*10}%</div>`}).join('')}</div>`}
 <h3>Day by day</h3><div class="days">${[...new Set(cs.map(c=>c.day))].sort().map(d=>`<div><b>${fmt(day(d))}</b>${cs.filter(c=>c.day===d).map(c=>`<span>${mood(c.mood)} ${esc(c.by)}, ${far(c)>=1?'finished':'p. '+esc(c.page)}</span>`).join('')}</div>`).join('')}</div>`:''}
 ${b.votes.length?`<h3>How the vote went</h3><ul class="bars">${b.votes.map(v=>`<li><span>${esc(v.title)}</span><i style="width:${v.points/top*100}%"></i><span>${plural(v.points,'point')}</span></li>`).join('')}</ul>`:''}`;
     return}
@@ -279,6 +293,8 @@ ${b.votes.length?`<h3>How the vote went</h3><ul class="bars">${b.votes.map(v=>`<
 }
 addEventListener('hashchange',()=>{showShelf();if(st)nav.scrollIntoView({block:'start'})});
 const fin=document.createElement('div');fin.id='finbox';fin.innerHTML='<h3>Done with this book?</h3><p id="fininfo" style="margin:8px 0 12px"></p><button id="finish">Finish this book</button>';hook.after(fin);
+hook.insertAdjacentHTML('afterbegin','<h3>Chapters</h3><label for="chaplist">What people pick from when they check in <small>One per line, in order. Put # in front of a part name. If the chapters are just numbered, type how many there are, like 42.</small><textarea id="chaplist" maxlength="12000"></textarea></label><div class="row"><button id="savechap">Save chapters</button></div>');
+$('chaplist').oninput=()=>cdirty=true;$('savechap').onclick=()=>act($('hmsg'),async()=>{await rpc('extra',{p_host:host,p_action:'chapters',p_url:$('chaplist').value.trim()});cdirty=false;return 'Chapters saved.'});
 const undo=document.createElement('div');undo.id='undobox';undo.innerHTML='<p id="undoinfo" style="margin-bottom:12px"></p><button id="undo"></button>';$('tie').before(undo);
 function finBox(){
   undo.hidden=!st?.undo;if(st?.undo){$('undoinfo').textContent=`Finished ${st.undo} by accident? Put it back and every check-in, streak, rating, vote and book returns to how it was. You can do this until you start the next vote.${st.undo_new?` Heads up, ${st.undo_new==1?'1 book':st.undo_new+' books'} added since then will be removed.`:''}`;$('undo').textContent=armed==='undo'?'Really put it back?':'Put it back'}
